@@ -46,12 +46,11 @@ export async function POST(request) {
 
 
   } catch (error) {
-
+    console.error('Failed to load admin image list:', error);
     return Response.json({
       "code": 500,
       "success": false,
       "message": error.message,
-      "data": page,
     }, {
       status: 500,
       headers: corsHeaders,
