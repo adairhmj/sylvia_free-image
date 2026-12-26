@@ -21,6 +21,12 @@ const LoginButton = ({ onClick, href, children }) => (
   </button>
 );
 
+const UPLOAD_PROVIDERS = [
+  { id: "r2", label: "R2 (Cloudflare)" },
+  { id: "tgchannel", label: "TG_Channel" },
+  { id: "tg", label: "TG (可能失效)" },
+];
+
 
 export default function Home() {
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -31,7 +37,11 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [IP, setIP] = useState('');
   const [Total, setTotal] = useState('?');
-  const [selectedOption, setSelectedOption] = useState('tgchannel'); // 初始选择第一个选项
+  const [selectedOption, setSelectedOption] = useState('');
+  const [uploadProviders, setUploadProviders] = useState([]);
+  const [unavailableProviders, setUnavailableProviders] = useState([]);
+  const [providersLoading, setProvidersLoading] = useState(true);
+  const [providersError, setProvidersError] = useState(false);
   const [isAuthapi, setisAuthapi] = useState(false); // 初始选择第一个选项
   const [Loginuser, setLoginuser] = useState(''); // 初始选择第一个选项
   const [boxType, setBoxtype] = useState("img");
@@ -45,6 +55,32 @@ export default function Home() {
 
 
 
+  const loadUploadProviders = async () => {
+    try {
+      const response = await fetch('/api/upload-options');
+      if (!response.ok) {
+        throw new Error(`读取上传接口失败 (${response.status})`);
+      }
+
+      const data = await response.json();
+      if (!Array.isArray(data.providers)) {
+        throw new Error('上传接口状态响应无效');
+      }
+
+      const configuredProviders = UPLOAD_PROVIDERS.filter(({ id }) =>
+        data.providers.includes(id)
+      );
+      setUploadProviders(configuredProviders);
+      setUnavailableProviders([]);
+      setSelectedOption(configuredProviders[0]?.id || '');
+    } catch (error) {
+      console.error('读取可用上传接口失败:', error);
+      setProvidersError(true);
+      toast.error('无法读取可用上传接口，请检查 Cloudflare 部署配置后刷新');
+    } finally {
+      setProvidersLoading(false);
+    }
+  };
 
   let headers = {
 
@@ -55,7 +91,7 @@ export default function Home() {
     ip();
     getTotal();
     isAuth();
-
+    loadUploadProviders();
 
   }, []);
   const ip = async () => {
@@ -95,7 +131,6 @@ export default function Home() {
 
       } else {
         setisAuthapi(false)
-        setSelectedOption("58img")
       }
 
 
@@ -139,8 +174,24 @@ export default function Home() {
 
   const handleClear = () => {
     setSelectedFiles([]);
-    setUploadStatus('');
     // setUploadedImages([]);
+  };
+
+  const hideUnavailableProvider = (providerId, reason) => {
+    const provider = UPLOAD_PROVIDERS.find(({ id }) => id === providerId);
+    setUnavailableProviders((previous) =>
+      previous.includes(providerId) ? previous : [...previous, providerId]
+    );
+
+    const nextProvider = uploadProviders.find(({ id }) =>
+      id !== providerId && !unavailableProviders.includes(id)
+    );
+    if (selectedOption === providerId) {
+      setSelectedOption(nextProvider?.id || '');
+    }
+
+    console.error(`上传接口 ${providerId} 暂时不可用:`, reason);
+    toast.error(`${provider?.label || providerId} 暂时不可用，已从列表隐藏；刷新页面后可重试`);
   };
 
   const getTotalSizeInMB = (files) => {
@@ -151,6 +202,11 @@ export default function Home() {
 
 
   const handleUpload = async (file = null) => {
+    if (providersLoading || providersError || !selectedOption) {
+      toast.error('当前没有可用的上传接口');
+      return;
+    }
+
     setUploading(true);
 
     const filesToUpload = file ? [file] : selectedFiles;
@@ -163,6 +219,7 @@ export default function Home() {
 
     const formFieldName = selectedOption === "tencent" ? "media" : "file";
     let successCount = 0;
+    let providerUnavailable = false;
 
     try {
       for (const file of filesToUpload) {
@@ -182,8 +239,14 @@ export default function Home() {
             headers: headers
           });
 
-          if (response.ok) {
-            const result = await response.json();
+          let result;
+          try {
+            result = await response.json();
+          } catch (error) {
+            throw new Error('接口返回了无法识别的响应');
+          }
+
+          if (response.ok && typeof result.url === 'string' && result.url) {
             // console.log(result);
 
             file.url = result.url;
@@ -193,44 +256,27 @@ export default function Home() {
             setSelectedFiles((prevFiles) => prevFiles.filter(f => f !== file));
             successCount++;
           } else {
-            // 尝试从响应中提取错误信息
-            let errorMsg;
-            try {
-              const errorData = await response.json();
-              errorMsg = errorData.message || `上传 ${file.name} 图片时出错`;
-            } catch (jsonError) {
-              // 如果解析 JSON 失败，使用默认错误信息
-              errorMsg = `上传 ${file.name} 图片时发生未知错误`;
-            }
-
-            // 细化状态码处理
-            switch (response.status) {
-              case 400:
-                toast.error(`请求无效: ${errorMsg}`);
-                break;
-              case 403:
-                toast.error(`无权限访问资源: ${errorMsg}`);
-                break;
-              case 404:
-                toast.error(`资源未找到: ${errorMsg}`);
-                break;
-              case 500:
-                toast.error(`服务器错误: ${errorMsg}`);
-                break;
-              case 401:
-                toast.error(`未授权: ${errorMsg}`);
-                break;
-              default:
-                toast.error(`上传 ${file.name} 图片时出错: ${errorMsg}`);
+            const errorMsg = result.message || `上传 ${file.name} 失败`;
+            if (response.status === 401 || response.status === 404 || response.status >= 500 || response.ok) {
+              hideUnavailableProvider(selectedOption, errorMsg);
+              providerUnavailable = true;
+            } else {
+              toast.error(`上传 ${file.name} 失败: ${errorMsg}`);
             }
           }
         } catch (error) {
-          toast.error(`上传 ${file.name} 图片时出错`);
+          hideUnavailableProvider(selectedOption, error.message);
+          providerUnavailable = true;
+          break;
         }
+
+        if (providerUnavailable) break;
       }
 
-      setUploadedFilesNum(uploadedFilesNum + successCount);
-      toast.success(`已成功上传 ${successCount} 张图片`);
+      if (successCount > 0) {
+        setUploadedFilesNum((previous) => previous + successCount);
+        toast.success(`已成功上传 ${successCount} 张图片`);
+      }
 
     } catch (error) {
       console.error('上传过程中出现错误:', error);
@@ -450,6 +496,10 @@ export default function Home() {
     setSelectedOption(e.target.value); // 更新选择框的值
   };
 
+  const visibleUploadProviders = uploadProviders.filter(({ id }) =>
+    !unavailableProviders.includes(id)
+  );
+
 
   const handleSignOut = () => {
     signOut({ callbackUrl: '/' });
@@ -503,15 +553,17 @@ export default function Home() {
             <select
               value={selectedOption} // 将选择框的值绑定到状态中的 selectedOption
               onChange={handleSelectChange} // 当选择框的值发生变化时触发 handleSelectChange 函数
+              disabled={providersLoading || providersError || visibleUploadProviders.length === 0}
               className="text-lg p-2 border  rounded text-center w-auto sm:w-auto md:w-auto lg:w-auto xl:w-auto  2xl:w-36">
-              <option value="tg" >TG(会失效)</option>
-              <option value="tgchannel">TG_Channel</option>
-              <option value="r2">R2</option>
-              {/* <option value="vviptuangou">vviptuangou</option> */}
-              <option value="58img">58img</option>
-              {/* <option value="tencent">tencent</option> */}
-
+              {providersLoading && <option value="">正在检测可用接口...</option>}
+              {providersError && <option value="">无法获取可用接口</option>}
+              {visibleUploadProviders.map(({ id, label }) => (
+                <option key={id} value={id}>{label}</option>
+              ))}
             </select>
+            {!providersLoading && !providersError && visibleUploadProviders.length === 0 && (
+              <span className="text-sm text-red-600">暂无可用上传接口，请刷新页面或检查存储绑定</span>
+            )}
           </div>
 
 

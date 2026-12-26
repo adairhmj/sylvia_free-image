@@ -14,7 +14,7 @@ export async function POST(request) {
   const { env, cf, ctx } = getRequestContext();
 
 
-  const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || request.socket.remoteAddress;
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
   const clientIp = ip ? ip.split(',')[0].trim() : 'IP not found';
   const Referer = request.headers.get('Referer') || "Referer";
 
@@ -35,24 +35,33 @@ export async function POST(request) {
   }
 
   try {
-    const res = await fetch(`https://telegra.ph/upload?source=bugtracker`, {
-    // const res = await fetch(`https://telegra.ph/upload`, {
+    const res = await fetch('https://telegra.ph/upload?source=bugtracker', {
       method: request.method,
-      headers: request.headers,
+      headers: {
+        'Content-Type': request.headers.get('content-type') || 'application/octet-stream',
+      },
       body: request.body,
-    })
+    });
 
-    const resdata = await res.json()
-    let data = {
-      "url": `${customDomain}${resdata.src}`,
-      "code": 200,
-      "name": resdata.src
+    if (!res.ok) {
+      throw new Error(`Telegraph upload failed (${res.status})`);
     }
+
+    const resdata = await res.json();
+    const src = Array.isArray(resdata) ? resdata[0]?.src : resdata?.src;
+    if (typeof src !== 'string' || !src.startsWith('/file/')) {
+      throw new Error('Telegraph returned an invalid upload response');
+    }
+
+    const data = {
+      url: new URL(src, `${customDomain.replace(/\/+$/, '')}/`).toString(),
+      code: 200,
+      name: src,
+    };
 
 
 
     if (!env.IMG) {
-      data.env_img = "null"
       return Response.json({
         ...data,
         msg: "1"
@@ -61,34 +70,21 @@ export async function POST(request) {
         headers: corsHeaders,
       })
     } else {
-      try {
-        const rating_index = await getRating(env, resdata.src)
-        const nowTime = await get_nowTime()
-        await insertImageData(env.IMG, resdata.src, Referer, clientIp, rating_index, nowTime);
-        return Response.json({
-          ...data,
-          msg: "2",
-          Referer:Referer,
-          clientIp:clientIp,
-          rating_index:rating_index,
-          nowTime:nowTime
-        }, {
-          status: 200,
-          headers: corsHeaders,
-        })
+      const rating_index = await getRating(env, src);
+      const nowTime = await get_nowTime();
+      await insertImageData(env.IMG, src, Referer, clientIp, rating_index, nowTime);
 
-      } catch (error) {
-        console.log(error);
-        await insertImageData(env.IMG, resdata.src, Referer, clientIp, -1, nowTime);
-
-
-        return Response.json({
-          "msg": error.message
-        }, {
-          status: 200,
-          headers: corsHeaders,
-        })
-      }
+      return Response.json({
+        ...data,
+        msg: "2",
+        Referer,
+        clientIp,
+        rating_index,
+        nowTime,
+      }, {
+        status: 200,
+        headers: corsHeaders,
+      })
 
 
     }
@@ -118,12 +114,11 @@ export async function POST(request) {
 
 async function insertImageData(env, src, referer, ip, rating, time) {
   try {
-    const instdata = await env.prepare(
-      `INSERT INTO imginfo (url, referer, ip, rating, total, time)
-           VALUES ('${src}', '${referer}', '${ip}', ${rating}, 1, '${time}')`
-    ).run()
+    await env.prepare(
+      'INSERT INTO imginfo (url, referer, ip, rating, total, time) VALUES (?, ?, ?, ?, 1, ?)'
+    ).bind(src, referer, ip, rating, time).run();
   } catch (error) {
-
+    console.error('Failed to record uploaded image:', error);
   };
 }
 
@@ -166,6 +161,7 @@ async function getRating(env, url) {
 
 
   } catch (error) {
+    console.error('Image moderation request failed:', error);
     return -1
   }
 }

@@ -24,12 +24,23 @@ export async function POST(request) {
 		})
 	}
 
-	const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || request.socket.remoteAddress;
+	const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
 	const clientIp = ip ? ip.split(',')[0].trim() : 'IP not found';
 	const Referer = request.headers.get('Referer') || "Referer";
 
-	const formData = await request.formData();
-	const fileType = formData.get('file').type;
+	let formData;
+	let file;
+	try {
+		formData = await request.formData();
+		file = formData.get('file');
+	} catch (error) {
+		return Response.json({ message: '无法读取上传文件' }, { status: 400, headers: corsHeaders });
+	}
+	if (!file || typeof file === 'string' || file.size === 0) {
+		return Response.json({ message: '请选择有效文件' }, { status: 400, headers: corsHeaders });
+	}
+
+	const fileType = file.type || 'application/octet-stream';
 
 	const req_url = new URL(request.url);
 
@@ -51,7 +62,7 @@ export async function POST(request) {
 	const up_url = `https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${endpoint}`;
 	let newformData = new FormData();
 	newformData.append("chat_id", env.TG_CHAT_ID);
-	newformData.append(fileTypevalue, formData.get('file'));
+	newformData.append(fileTypevalue, file);
 
 	try {
 		const res_img = await fetch(up_url, {
@@ -62,9 +73,15 @@ export async function POST(request) {
 			body: newformData,
 		});
 
-
 		let responseData = await res_img.json();
+		if (!res_img.ok || !responseData.ok) {
+			throw new Error(responseData.description || `Telegram upload failed (${res_img.status})`);
+		}
+
 		const fileData = await getFile(responseData);
+		if (!fileData?.file_id) {
+			throw new Error('Telegram did not return a usable file ID');
+		}
 
 		const data = {
 			"url": `${req_url.origin}/api/cfile/${fileData.file_id}`,
@@ -81,38 +98,21 @@ export async function POST(request) {
 				headers: corsHeaders,
 			})
 		} else {
-			try {
-				const rating_index = await getRating(env, `${fileData.file_id}`);
-				const nowTime = await get_nowTime()
-				await insertImageData(env.IMG, `/cfile/${fileData.file_id}`, Referer, clientIp, rating_index, nowTime);
+			const rating_index = await getRating(env, fileData.file_id);
+			const nowTime = await get_nowTime();
+			await insertImageData(env.IMG, `/cfile/${fileData.file_id}`, Referer, clientIp, rating_index, nowTime);
 
-				return Response.json({
-					...data,
-					msg: "2",
-					Referer: Referer,
-					clientIp: clientIp,
-					rating_index: rating_index,
-					nowTime: nowTime
-				}, {
-					status: 200,
-					headers: corsHeaders,
-				})
-
-
-
-
-			} catch (error) {
-				console.log(error);
-				await insertImageData(env.IMG, `/cfile/${fileData.file_id}`, Referer, clientIp, -1, nowTime);
-
-
-				return Response.json({
-					"msg": error.message
-				}, {
-					status: 500,
-					headers: corsHeaders,
-				})
-			}
+			return Response.json({
+				...data,
+				msg: "2",
+				Referer,
+				clientIp,
+				rating_index,
+				nowTime
+			}, {
+				status: 200,
+				headers: corsHeaders,
+			})
 		}
 
 
@@ -143,6 +143,7 @@ async function getFile_path(env, file_id) {
 			},
 		})
 
+		if (!res.ok) return null;
 		let responseData = await res.json();
 
 		if (responseData.ok) {
@@ -194,12 +195,11 @@ const getFile = async (response) => {
 
 async function insertImageData(env, src, referer, ip, rating, time) {
 	try {
-		const instdata = await env.prepare(
-			`INSERT INTO imginfo (url, referer, ip, rating, total, time)
-           VALUES ('${src}', '${referer}', '${ip}', ${rating}, 1, '${time}')`
-		).run()
+		await env.prepare(
+			'INSERT INTO imginfo (url, referer, ip, rating, total, time) VALUES (?, ?, ?, ?, 1, ?)'
+		).bind(src, referer, ip, rating, time).run();
 	} catch (error) {
-
+		console.error('Failed to record uploaded image:', error);
 	};
 }
 

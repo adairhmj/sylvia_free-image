@@ -79,6 +79,9 @@
 |CUSTOM_DOMAIN | https://your-custom-domain.com (自定义加速域名) | string |
 |TG_BOT_TOKEN  | 123468:AAxxxGKrn5 (从 [@BotFather](https://t.me/BotFather)) |string |
 |TG_CHAT_ID   | -1234567 (频道的ID,TG Bot要是该频道或群组的管理员) |string |
+|SECRET   | NextAuth 会话签名密钥；请配置为随机、私密的值 |string |
+
+后台入口为 `/admin`（登录页 `/login`），账号密码由 Cloudflare 环境变量 `BASIC_USER` 和 `BASIC_PASS` 设置，项目没有默认管理员账号。R2 绑定（`IMGRS`）后会优先显示为上传接口；未配置的 R2/TG_Channel 会自动隐藏。由于 58img 当前上传失败，首页不再默认列出它。接口在当前页面上传失败后也会暂时隐藏，刷新页面会重新检测。R2 适合长期存储，免费额度以 Cloudflare 当前套餐为准。
 
 > TG_BOT_TOKEN
 

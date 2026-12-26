@@ -7,7 +7,6 @@
 
 2. 执行sql命令创建表（在控制台输入框粘贴下面语句执行即可）
 ```sql
-DROP TABLE IF EXISTS tgimglog;
 CREATE TABLE IF NOT EXISTS tgimglog (
 	`id` integer PRIMARY KEY NOT NULL,
     `url` text,
@@ -15,7 +14,6 @@ CREATE TABLE IF NOT EXISTS tgimglog (
 	`ip` varchar(255),
 	`time` DATE
 );
-DROP TABLE IF EXISTS imginfo;
 CREATE TABLE IF NOT EXISTS imginfo (
 	`id` integer PRIMARY KEY NOT NULL,
     `url` text,
@@ -31,9 +29,9 @@ CREATE TABLE IF NOT EXISTS imginfo (
 <img src="./img/d4.png"   height="50%" width="50%"/>
 <img src="./img/d5.png"   height="50%" width="50%"/>
 
-3. 选择部署完成`telegraph-Image`项目，前往后台依次点击`设置`->`函数`->`D1 数据库绑定`->`编辑绑定`->`变量名称填写`：`IMG` 命名空间 选择你提前创建好的D1 数据库绑定
+3. 选择部署完成`telegraph-Image`项目，前往后台依次点击`设置`->`函数`->`D1 数据库绑定`->`编辑绑定`->`变量名称填写`：`IMG` 命名空间 选择你提前创建好的D1 数据库绑定。初始化 SQL 只创建不存在的表，不要在生产环境使用会删除表的语句。
 
-4. 配置`Cloudflare R2`,前往后台依次点击`设置`->`函数`->`R2 存储桶绑定`->`编辑绑定`->`变量名称填写`：`IMGRS` 命名空间 选择你提前创建好的R2 存储桶绑定
+4. 配置`Cloudflare R2`,前往后台依次点击`设置`->`函数`->`R2 存储桶绑定`->`编辑绑定`->`变量名称填写`：`IMGRS` 命名空间 选择你提前创建好的R2 存储桶绑定。绑定生效后，首页会优先显示 R2 上传接口。
 
 <img src="./img/d6.png"   height="50%" width="50%"/>
 
@@ -57,6 +55,7 @@ CREATE TABLE IF NOT EXISTS imginfo (
 |CUSTOM_DOMAIN | https://your-custom-domain.com (自定义加速域名) | string |
 |TG_BOT_TOKEN  | 123468:AAxxxGKrn5 (从 [@BotFather](https://t.me/BotFather)) |string |
 |TG_CHAT_ID   | -1234567 (频道的ID,TG Bot要是该频道或群组的管理员) |string |
+|SECRET   | NextAuth 会话签名密钥；请配置为随机、私密的值 |string |
 
 > TG_BOT_TOKEN
 
@@ -68,6 +67,10 @@ CREATE TABLE IF NOT EXISTS imginfo (
 
 
 > 优先级 `RATINGAPI` > `ModerateContentApiKey`
+
+后台入口为 `/admin`（登录页 `/login`），账号密码由 Cloudflare 环境变量 `BASIC_USER` 和 `BASIC_PASS` 设置；项目没有默认管理员账号。忘记密码时，在 Cloudflare 更新这两个变量并重新部署。
+
+首页只列出已配置的 R2/TG_Channel 接口。上传接口发生网络错误、未找到或服务端错误时，会在当前页面暂时隐藏该接口；刷新页面会重新检测。R2 是建议的长期存储选项，具体免费额度以 Cloudflare 当前套餐为准。
 
 > `RATINGAPI`的格式 `https://xxx.xxx/rating`
 
