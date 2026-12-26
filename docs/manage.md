@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS imginfo (
 
 首页只列出已配置的 R2/TG_Channel 接口。上传接口发生网络错误、未找到或服务端错误时，会在当前页面暂时隐藏该接口；刷新页面会重新检测。R2 是建议的长期存储选项，具体免费额度以 Cloudflare 当前套餐为准。
 
+使用 R2 上传时，静态 PNG 会在浏览器端通过 Oxipng 尝试无损优化；只有优化后文件更小时才上传优化版，优化失败或文件变大时会保留原图。其他格式和上传接口不做压缩。
+
 > `RATINGAPI`的格式 `https://xxx.xxx/rating`
 
 <img src="./img/fun.png"   height="50%" width="50%"/>

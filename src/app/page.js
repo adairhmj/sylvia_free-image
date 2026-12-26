@@ -220,12 +220,37 @@ export default function Home() {
     const formFieldName = selectedOption === "tencent" ? "media" : "file";
     let successCount = 0;
     let providerUnavailable = false;
+    let optimizedPngCount = 0;
+    let savedBytes = 0;
 
     try {
       for (const file of filesToUpload) {
         const formData = new FormData();
+        let fileToUpload = file;
 
-        formData.append(formFieldName, file);
+        if (selectedOption === "r2" && file.type === "image/png") {
+          try {
+            const { optimise } = await import("@jsquash/oxipng");
+            const optimizedBuffer = await optimise(await file.arrayBuffer(), {
+              level: 2,
+              optimiseAlpha: false,
+            });
+
+            if (optimizedBuffer.byteLength < file.size) {
+              fileToUpload = new File([optimizedBuffer], file.name, {
+                type: file.type,
+                lastModified: file.lastModified,
+              });
+              optimizedPngCount++;
+              savedBytes += file.size - optimizedBuffer.byteLength;
+            }
+          } catch (error) {
+            console.error(`PNG lossless optimization failed for ${file.name}:`, error);
+            toast.warn(`PNG 无损优化失败，仍使用原图上传：${file.name}`);
+          }
+        }
+
+        formData.append(formFieldName, fileToUpload);
 
         try {
           const targetUrl = selectedOption === "tgchannel" || selectedOption === "r2"
@@ -275,7 +300,10 @@ export default function Home() {
 
       if (successCount > 0) {
         setUploadedFilesNum((previous) => previous + successCount);
-        toast.success(`已成功上传 ${successCount} 张图片`);
+        const optimizationSummary = optimizedPngCount > 0
+          ? `；${optimizedPngCount} 张 PNG 无损减少 ${(savedBytes / 1024).toFixed(1)} KB`
+          : '';
+        toast.success(`已成功上传 ${successCount} 张图片${optimizationSummary}`);
       }
 
     } catch (error) {
@@ -545,7 +573,7 @@ export default function Home() {
             <div className="text-gray-800 text-lg">图片或视频上传
             </div>
             <div className="mb-4 text-sm text-gray-500">
-              上传文件最大 5 MB;本站已托管 <span className="text-cyan-600">{Total}</span> 张图片; 你访问本站的IP是：<span className="text-cyan-600">{IP}</span>
+              上传文件最大 5 MB; R2 上传的 PNG 会尝试无损优化; 本站已托管 <span className="text-cyan-600">{Total}</span> 张图片; 你访问本站的IP是：<span className="text-cyan-600">{IP}</span>
             </div>
           </div>
           <div className="flex  flex-col sm:flex-col   md:w-auto lg:flex-row xl:flex-row  2xl:flex-row  mx-auto items-center  ">
